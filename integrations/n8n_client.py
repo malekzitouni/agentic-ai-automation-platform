@@ -1,31 +1,28 @@
 
-import requests
+import os
+from pathlib import Path
 from typing import Any
 
+import requests
+from dotenv import load_dotenv
 
-# ============================================================
-# 1. CONFIGURATION
-# ============================================================
+from utils.logger import get_logger
 
-# Development: use this while n8n is listening for a test event.
-N8N_WEBHOOK_URL = "http://localhost:5678/webhook/research_report"
+PROJECT_ROOT = Path(__file__).resolve().parents[1]
+load_dotenv(PROJECT_ROOT / ".env")
 
-# Production: use this after activating your n8n workflow.
-# N8N_WEBHOOK_URL = "http://localhost:5678/webhook/research_report"
+logger = get_logger(__name__)
 
-REQUEST_TIMEOUT = 60
+N8N_WEBHOOK_URL = os.getenv("N8N_WEBHOOK_URL")
+REQUEST_TIMEOUT = int(os.getenv("N8N_TIMEOUT", "60"))
 
+if not N8N_WEBHOOK_URL:
+    raise RuntimeError(
+        "N8N_WEBHOOK_URL is missing. Check your .env file."
+    )
 
-# ============================================================
-# 2. JSON SERIALIZATION
-# ============================================================
 
 def serialize_report(report: Any) -> Any:
-    """
-    Convert a Pydantic model or Python object
-    into JSON-compatible data.
-    """
-
     if hasattr(report, "model_dump"):
         return report.model_dump(mode="json")
 
@@ -35,10 +32,6 @@ def serialize_report(report: Any) -> Any:
     return report
 
 
-# ============================================================
-# 3. SEND REPORT TO N8N
-# ============================================================
-
 def send_report_to_n8n(
     question: str,
     research: str,
@@ -46,47 +39,36 @@ def send_report_to_n8n(
     report: Any
 ) -> dict[str, Any]:
 
-    print("\n[n8n Client] Preparing research report...")
+    logger.info("Preparing research report for n8n")
 
-    # Convert report into JSON-compatible format.
-    report_data = serialize_report(report)
-
-    # Build payload.
     payload = {
         "question": question,
         "research": research,
         "analysis": analysis,
-        "report": report_data
+        "report": serialize_report(report)
     }
 
-    print("[n8n Client] Sending POST request...")
-    print(f"[n8n Client] Webhook: {N8N_WEBHOOK_URL}")
+    logger.info("Sending report to n8n webhook")
 
     try:
-
         response = requests.post(
             url=N8N_WEBHOOK_URL,
             json=payload,
-            headers={
-                "Content-Type": "application/json"
-            },
+            headers={"Content-Type": "application/json"},
             timeout=REQUEST_TIMEOUT
         )
 
-        # Raise an exception for HTTP errors.
         response.raise_for_status()
 
-        # Parse n8n response.
         try:
             response_data = response.json()
-
         except ValueError:
-            response_data = {
-                "message": response.text
-            }
+            response_data = {"message": response.text}
 
-        print("[n8n Client] Request successful!")
-        print("[n8n Client] Response:", response_data)
+        logger.info(
+            "n8n webhook request successful (HTTP %s)",
+            response.status_code
+        )
 
         return {
             "status": "success",
@@ -95,72 +77,25 @@ def send_report_to_n8n(
         }
 
     except requests.exceptions.Timeout as error:
-
-        print("[n8n Client] Request timed out.")
-
+        logger.error("n8n webhook request timed out")
         raise RuntimeError(
-            f"n8n webhook timeout: {error}"
+            f"n8n webhook timed out: {error}"
         ) from error
 
     except requests.exceptions.ConnectionError as error:
-
-        print("[n8n Client] Could not connect to n8n.")
-
+        logger.exception("Could not connect to n8n")
         raise RuntimeError(
             f"Could not connect to n8n: {error}"
         ) from error
 
     except requests.exceptions.HTTPError as error:
-
-        print("[n8n Client] HTTP error:", error)
-
+        logger.exception("n8n returned an HTTP error")
         raise RuntimeError(
             f"n8n returned an HTTP error: {error}"
         ) from error
 
     except requests.exceptions.RequestException as error:
-
-        print("[n8n Client] Request failed:", error)
-
+        logger.exception("Failed to send report to n8n")
         raise RuntimeError(
             f"Failed to send report to n8n: {error}"
         ) from error
-
-
-# ============================================================
-# 4. LOCAL TEST
-# ============================================================
-
-if __name__ == "__main__":
-
-    test_question = "What is Agentic AI?"
-
-    test_research = (
-        "Agentic AI systems use LLMs, "
-        "tools, and workflows."
-    )
-
-    test_analysis = (
-        "Agentic AI enables autonomous "
-        "task execution."
-    )
-
-    test_report = {
-        "title": "Introduction to Agentic AI",
-        "summary": "An overview of Agentic AI.",
-        "key_findings": [
-            "LLMs",
-            "Tool usage",
-            "Autonomous workflows"
-        ]
-    }
-
-    result = send_report_to_n8n(
-        question=test_question,
-        research=test_research,
-        analysis=test_analysis,
-        report=test_report
-    )
-
-    print("\nFinal n8n result:")
-    print(result)

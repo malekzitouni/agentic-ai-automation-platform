@@ -14,11 +14,14 @@ from agents.analysis_agent import analyze_research
 from agents.report_agent import generate_report
 
 from integrations.n8n_client import send_report_to_n8n
+from utils.logger import get_logger
 
 
 # ============================================================
 # 1. CONFIGURATION
 # ============================================================
+
+logger = get_logger(__name__)
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 
@@ -58,25 +61,36 @@ async def research_node(
     research_agent
 ) -> dict[str, Any]:
 
-    print("\n[Research Agent] Searching through MCP...")
+    logger.info("Starting research node")
 
-    result = await research_agent.ainvoke({
-        "messages": [
-            {
-                "role": "user",
-                "content": state["question"]
-            }
-        ]
-    })
+    try:
+        question = state["question"]
 
-    research = result["messages"][-1].content
+        logger.info("Research question received")
 
-    if not isinstance(research, str):
-        research = str(research)
+        result = await research_agent.ainvoke({
+            "messages": [
+                {
+                    "role": "user",
+                    "content": question
+                }
+            ]
+        })
 
-    return {
-        "research": research
-    }
+        research = result["messages"][-1].content
+
+        if not isinstance(research, str):
+            research = str(research)
+
+        logger.info("Research node completed successfully")
+
+        return {
+            "research": research
+        }
+
+    except Exception:
+        logger.exception("Research node failed")
+        raise
 
 
 # ============================================================
@@ -87,18 +101,25 @@ def analysis_node(
     state: ResearchState
 ) -> dict[str, Any]:
 
-    print("\n[Analysis Agent] Analyzing findings...")
+    logger.info("Starting analysis node")
 
-    research = state["research"]
+    try:
+        research = state["research"]
 
-    if not research:
-        raise ValueError("Research content is missing.")
+        if not research:
+            raise ValueError("Research content is missing.")
 
-    analysis = analyze_research(research)
+        analysis = analyze_research(research)
 
-    return {
-        "analysis": analysis
-    }
+        logger.info("Analysis node completed successfully")
+
+        return {
+            "analysis": analysis
+        }
+
+    except Exception:
+        logger.exception("Analysis node failed")
+        raise
 
 
 # ============================================================
@@ -109,25 +130,32 @@ def report_node(
     state: ResearchState
 ) -> dict[str, Any]:
 
-    print("\n[Report Agent] Generating report...")
+    logger.info("Starting report node")
 
-    research = state["research"]
-    analysis = state["analysis"]
+    try:
+        research = state["research"]
+        analysis = state["analysis"]
 
-    if not research:
-        raise ValueError("Research content is missing.")
+        if not research:
+            raise ValueError("Research content is missing.")
 
-    if not analysis:
-        raise ValueError("Analysis content is missing.")
+        if not analysis:
+            raise ValueError("Analysis content is missing.")
 
-    report = generate_report(
-        research_content=research,
-        analysis=analysis
-    )
+        report = generate_report(
+            research_content=research,
+            analysis=analysis
+        )
 
-    return {
-        "report": report
-    }
+        logger.info("Report node completed successfully")
+
+        return {
+            "report": report
+        }
+
+    except Exception:
+        logger.exception("Report node failed")
+        raise
 
 
 # ============================================================
@@ -138,40 +166,44 @@ def save_to_drive_node(
     state: ResearchState
 ) -> dict[str, Any]:
 
-    print("\n[n8n] Sending research report to Google Drive...")
+    logger.info("Starting Google Drive save node")
 
-    question = state["question"]
-    research = state["research"]
-    analysis = state["analysis"]
-    report = state["report"]
+    try:
+        question = state["question"]
+        research = state["research"]
+        analysis = state["analysis"]
+        report = state["report"]
 
-    # Validate required data.
-    if not research:
-        raise ValueError("Research content is missing.")
+        # Validate required data.
+        if not research:
+            raise ValueError("Research content is missing.")
 
-    if not analysis:
-        raise ValueError("Analysis content is missing.")
+        if not analysis:
+            raise ValueError("Analysis content is missing.")
 
-    if report is None:
-        raise ValueError("Report is missing.")
+        if report is None:
+            raise ValueError("Report is missing.")
 
-    # Send the complete research data to n8n.
-    n8n_response = send_report_to_n8n(
-        question=question,
-        research=research,
-        analysis=analysis,
-        report=report
-    )
+        # Send the complete research data to n8n.
+        n8n_response = send_report_to_n8n(
+            question=question,
+            research=research,
+            analysis=analysis,
+            report=report
+        )
 
-    print("\n[n8n] Response received:")
-    print(n8n_response)
+        logger.info("n8n webhook request completed successfully")
 
-    # The client raises an exception for HTTP failures.
-    # A successful response means n8n accepted the request.
-    return {
-        "n8n_response": n8n_response,
-        "drive_status": "saved"
-    }
+        # A successful HTTP response means n8n accepted
+        # the request. Drive file creation is not yet verified.
+        return {
+            "n8n_response": n8n_response,
+            "drive_status": "saved"
+        }
+
+    except Exception:
+        logger.exception("Google Drive save node failed")
+        raise
 
 
 # ============================================================
@@ -218,6 +250,8 @@ def build_research_graph(research_agent):
     builder.add_edge("report", "save_to_drive")
     builder.add_edge("save_to_drive", END)
 
+    logger.info("LangGraph workflow constructed successfully")
+
     return builder.compile()
 
 
@@ -235,99 +269,118 @@ async def stream_research_workflow(
 
     question = question.strip()
 
-    # Keep MCP session alive throughout graph execution.
-    async with MCPAdapter(SERVER_PATH) as adapter:
+    logger.info("Starting research workflow")
 
-        # ----------------------------------------
-        # Discover MCP tools
-        # ----------------------------------------
+    try:
+        # Keep MCP session alive throughout graph execution.
+        async with MCPAdapter(SERVER_PATH) as adapter:
 
-        mcp_tools = await adapter.list_tools()
+            # ----------------------------------------
+            # Discover MCP tools
+            # ----------------------------------------
 
-        print("\n[MCP] Available tools:")
+            mcp_tools = await adapter.list_tools()
 
-        for tool in mcp_tools:
-            print(f"- {tool.name}")
-
-        # Select search_web.
-        search_tool = next(
-            (
-                tool for tool in mcp_tools
-                if tool.name == "search_web"
-            ),
-            None
-        )
-
-        if search_tool is None:
-            raise RuntimeError(
-                "MCP tool 'search_web' was not found."
+            logger.info(
+                "Discovered %s MCP tools",
+                len(mcp_tools)
             )
 
-        # ----------------------------------------
-        # Create Research Agent
-        # ----------------------------------------
+            for tool in mcp_tools:
+                logger.debug("Available MCP tool: %s", tool.name)
 
-        research_agent = create_agent(
-            model=llm,
-            tools=[search_tool],
-            system_prompt=RESEARCH_PROMPT
-        )
+            # Select search_web.
+            search_tool = next(
+                (
+                    tool for tool in mcp_tools
+                    if tool.name == "search_web"
+                ),
+                None
+            )
 
-        # ----------------------------------------
-        # Build LangGraph
-        # ----------------------------------------
+            if search_tool is None:
+                raise RuntimeError(
+                    "MCP tool 'search_web' was not found."
+                )
 
-        research_graph = build_research_graph(
-            research_agent
-        )
+            logger.info("MCP search_web tool selected")
 
-        # ----------------------------------------
-        # Initial workflow state
-        # ----------------------------------------
+            # ----------------------------------------
+            # Create Research Agent
+            # ----------------------------------------
 
-        initial_state: ResearchState = {
-            "question": question,
-            "research": None,
-            "analysis": None,
-            "report": None,
-            "n8n_response": None,
-            "drive_status": None
-        }
+            research_agent = create_agent(
+                model=llm,
+                tools=[search_tool],
+                system_prompt=RESEARCH_PROMPT
+            )
 
-        final_state = initial_state.copy()
+            logger.info("Research agent initialized")
 
-        # ----------------------------------------
-        # Stream node updates
-        # ----------------------------------------
+            # ----------------------------------------
+            # Build LangGraph
+            # ----------------------------------------
 
-        async for update in research_graph.astream(
-            initial_state,
-            stream_mode="updates"
-        ):
+            research_graph = build_research_graph(
+                research_agent
+            )
 
-            for node_name, node_output in update.items():
+            # ----------------------------------------
+            # Initial workflow state
+            # ----------------------------------------
 
-                print(f"\n[LangGraph] Node completed: {node_name}")
+            initial_state: ResearchState = {
+                "question": question,
+                "research": None,
+                "analysis": None,
+                "report": None,
+                "n8n_response": None,
+                "drive_status": None
+            }
 
-                # Accumulate updated state.
-                final_state.update(node_output)
+            final_state = initial_state.copy()
 
-                # Emit node completion event.
-                yield {
-                    "type": "node_completed",
-                    "node": node_name,
-                    "output": node_output,
-                    "state": final_state.copy()
-                }
+            # ----------------------------------------
+            # Stream node updates
+            # ----------------------------------------
 
-        # ----------------------------------------
-        # Final workflow result
-        # ----------------------------------------
+            async for update in research_graph.astream(
+                initial_state,
+                stream_mode="updates"
+            ):
 
-        yield {
-            "type": "workflow_completed",
-            "result": final_state
-        }
+                for node_name, node_output in update.items():
+
+                    logger.info(
+                        "LangGraph node completed: %s",
+                        node_name
+                    )
+
+                    # Accumulate updated state.
+                    final_state.update(node_output)
+
+                    # Emit node completion event.
+                    yield {
+                        "type": "node_completed",
+                        "node": node_name,
+                        "output": node_output,
+                        "state": final_state.copy()
+                    }
+
+            # ----------------------------------------
+            # Final workflow result
+            # ----------------------------------------
+
+            logger.info("Research workflow completed successfully")
+
+            yield {
+                "type": "workflow_completed",
+                "result": final_state
+            }
+
+    except Exception:
+        logger.exception("Research workflow failed")
+        raise
 
 
 # ============================================================
@@ -389,11 +442,11 @@ if __name__ == "__main__":
         "including multi-agent systems, MCP, and agentic workflows."
     )
 
-    print("\n" + "=" * 60)
-    print("AGENTIC AI AUTOMATION PLATFORM")
-    print("=" * 60)
+    logger.info("=" * 60)
+    logger.info("AGENTIC AI AUTOMATION PLATFORM")
+    logger.info("=" * 60)
 
-    print(f"\nResearch Question: {question}")
+    logger.info("Research question: %s", question)
 
     result = asyncio.run(
         run_research_workflow(question)
@@ -403,9 +456,9 @@ if __name__ == "__main__":
     # Display final report
     # ----------------------------------------
 
-    print("\n" + "=" * 60)
-    print("FINAL RESEARCH REPORT")
-    print("=" * 60)
+    logger.info("=" * 60)
+    logger.info("FINAL RESEARCH REPORT")
+    logger.info("=" * 60)
 
     report = result["report"]
 
@@ -418,9 +471,9 @@ if __name__ == "__main__":
     # Display Google Drive result
     # ----------------------------------------
 
-    print("\n" + "=" * 60)
-    print("GOOGLE DRIVE STATUS")
-    print("=" * 60)
+    logger.info("=" * 60)
+    logger.info("GOOGLE DRIVE STATUS")
+    logger.info("=" * 60)
 
     print("Status:", result.get("drive_status"))
 
