@@ -158,9 +158,6 @@ def report_node(
         raise
 
 
-# ============================================================
-# 6. SAVE TO GOOGLE DRIVE NODE (n8n)
-# ============================================================
 
 def save_to_drive_node(
     state: ResearchState
@@ -169,36 +166,25 @@ def save_to_drive_node(
     logger.info("Starting Google Drive save node")
 
     try:
-        question = state["question"]
-        research = state["research"]
-        analysis = state["analysis"]
-        report = state["report"]
-
-        # Validate required data.
-        if not research:
-            raise ValueError("Research content is missing.")
-
-        if not analysis:
-            raise ValueError("Analysis content is missing.")
-
-        if report is None:
-            raise ValueError("Report is missing.")
-
-        # Send the complete research data to n8n.
         n8n_response = send_report_to_n8n(
-            question=question,
-            research=research,
-            analysis=analysis,
-            report=report
+            question=state["question"],
+            research=state["research"],
+            analysis=state["analysis"],
+            report=state["report"]
         )
 
-        logger.info("n8n webhook request completed successfully")
+        if n8n_response["status"] == "skipped":
+            logger.warning("Google Drive storage skipped")
+            return {
+                "n8n_response": n8n_response,
+                "drive_status": "skipped"
+            }
 
-        # A successful HTTP response means n8n accepted
-        # the request. Drive file creation is not yet verified.
+        logger.info("Report successfully sent to n8n")
+
         return {
             "n8n_response": n8n_response,
-            "drive_status": "saved"
+            "drive_status": "sent_to_n8n"
         }
 
     except Exception:

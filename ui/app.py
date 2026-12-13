@@ -6,8 +6,15 @@ from pathlib import Path
 from typing import Any
 
 import streamlit as st
-
-
+import os
+# Load Streamlit Cloud secrets into environment variables.
+for key in ("GOOGLE_API_KEY", "TAVILY_API_KEY", "N8N_WEBHOOK_URL", "N8N_TIMEOUT"):
+    try:
+        if key in st.secrets:
+            os.environ[key] = str(st.secrets[key])
+    except Exception:
+        # Local execution may not have Streamlit secrets configured.
+        pass
 # ============================================================
 # 1. PROJECT IMPORTS
 # ============================================================

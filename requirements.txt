@@ -1,4 +1,7 @@
 
+streamlit
+graphviz
+requests
 google-genai
 langchain
 langchain-core
@@ -11,8 +14,6 @@ pandas
 numpy
 matplotlib
 pytest
-dotenv
 mcp[cli]
 tavily-python
-python-dotenv
 langchain[mcp]>=1.4.0
