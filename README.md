@@ -599,6 +599,16 @@ Potential next steps for the platform include:
 - Deployment of the application and supporting services to cloud infrastructure.
 
 ---
+## Deployment
+
+The application is deployed on **Streamlit Community Cloud**.
+
+- **Platform:** Streamlit Community Cloud
+- **Repository:** [agentic-ai-automation-platform](https://github.com/malekzitouni/agentic-ai-automation-platform)
+- **Branch:** `main`
+- **Entry point:** `ui/app.py`
+
+API credentials are configured securely through Streamlit Community Cloud Secrets.
 
 ## Author
 
