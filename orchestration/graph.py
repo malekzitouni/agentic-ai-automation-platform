@@ -1,5 +1,8 @@
 
 import asyncio
+import os
+import sys
+
 from pathlib import Path
 from typing import Any, AsyncIterator
 
@@ -44,7 +47,7 @@ available MCP search tool.
 
 Instructions:
 - Understand the research question.
-- Use search_web to collect relevant information.
+- Use research_search_web to collect relevant information.
 - Search for reliable and relevant sources.
 - Preserve source URLs and important findings.
 - Do not invent facts or sources.
@@ -158,6 +161,9 @@ def report_node(
         raise
 
 
+# ============================================================
+# 6. SAVE REPORT TO GOOGLE DRIVE THROUGH N8N
+# ============================================================
 
 def save_to_drive_node(
     state: ResearchState
@@ -175,6 +181,7 @@ def save_to_drive_node(
 
         if n8n_response["status"] == "skipped":
             logger.warning("Google Drive storage skipped")
+
             return {
                 "n8n_response": n8n_response,
                 "drive_status": "skipped"
@@ -258,8 +265,26 @@ async def stream_research_workflow(
     logger.info("Starting research workflow")
 
     try:
+        # ----------------------------------------------------
+        # MCP SERVER CONFIGURATION
+        # ----------------------------------------------------
+
+        # Explicitly pass environment variables to the
+        # MCP subprocess, including TAVILY_API_KEY.
+
+        mcp_server_config = {
+            "mcpServers": {
+                "research": {
+                    "command": sys.executable,
+                    "args": [str(SERVER_PATH)],
+                    "cwd": str(PROJECT_ROOT),
+                    "env": os.environ.copy()
+                }
+            }
+        }
+
         # Keep MCP session alive throughout graph execution.
-        async with MCPAdapter(SERVER_PATH) as adapter:
+        async with MCPAdapter(mcp_server_config) as adapter:
 
             # ----------------------------------------
             # Discover MCP tools
@@ -273,23 +298,29 @@ async def stream_research_workflow(
             )
 
             for tool in mcp_tools:
-                logger.debug("Available MCP tool: %s", tool.name)
+                logger.debug(
+                    "Available MCP tool: %s",
+                    tool.name
+                )
 
-            # Select search_web.
+            # ----------------------------------------
+            # Select search_web MCP tool
+            # ----------------------------------------
+
             search_tool = next(
-                (
-                    tool for tool in mcp_tools
-                    if tool.name == "search_web"
-                ),
-                None
-            )
+    (tool for tool in mcp_tools if tool.name == "search_web"),
+    None
+)
 
             if search_tool is None:
                 raise RuntimeError(
-                    "MCP tool 'search_web' was not found."
+                    "MCP tool 'research_search_web' was not found. "
+                    f"Available tools: {[tool.name for tool in mcp_tools]}"
                 )
 
-            logger.info("MCP search_web tool selected")
+            logger.info(
+                "MCP research_search_web tool selected"
+            )
 
             # ----------------------------------------
             # Create Research Agent
@@ -357,7 +388,9 @@ async def stream_research_workflow(
             # Final workflow result
             # ----------------------------------------
 
-            logger.info("Research workflow completed successfully")
+            logger.info(
+                "Research workflow completed successfully"
+            )
 
             yield {
                 "type": "workflow_completed",

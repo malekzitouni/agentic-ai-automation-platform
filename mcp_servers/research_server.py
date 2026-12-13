@@ -8,14 +8,15 @@ from pathlib import Path
 from dotenv import load_dotenv
 from tavily import TavilyClient
 
-try: 
-    from mcp.server.fastmcp import FastMCP  # type: ignore[import-not-found]
+try:
+    from mcp.server.fastmcp import FastMCP
 except ModuleNotFoundError:
     try:
-        from fastmcp import FastMCP  # type: ignore[import-not-found]
+        from fastmcp import FastMCP
     except ModuleNotFoundError as exc:
         raise ImportError(
-            "The MCP SDK is not installed. Install 'mcp' or 'fastmcp'."
+            "The MCP SDK is not installed. "
+            "Install 'mcp' or 'fastmcp'."
         ) from exc
 
 
@@ -39,22 +40,14 @@ logger = logging.getLogger(__name__)
 
 
 # ============================================================
-# 2. IMPORT EXISTING AGENTS
-# ============================================================
-
-from agents.analysis_agent import analyze_research
-from agents.report_agent import generate_report
-
-
-# ============================================================
-# 3. INITIALIZE MCP SERVER
+# 2. INITIALIZE MCP SERVER
 # ============================================================
 
 mcp = FastMCP("Research MCP Server")
 
 
 # ============================================================
-# 4. INITIALIZE TAVILY CLIENT
+# 3. INITIALIZE TAVILY CLIENT
 # ============================================================
 
 def get_tavily_client():
@@ -62,13 +55,15 @@ def get_tavily_client():
     api_key = os.getenv("TAVILY_API_KEY")
 
     if not api_key:
-        raise ValueError("TAVILY_API_KEY is missing.")
+        raise ValueError(
+            "TAVILY_API_KEY is missing from the environment."
+        )
 
     return TavilyClient(api_key=api_key)
 
 
 # ============================================================
-# 5. FORMAT AGENT OUTPUT
+# 4. FORMAT AGENT OUTPUT
 # ============================================================
 
 def convert_to_text(result):
@@ -95,7 +90,7 @@ def convert_to_text(result):
 
 
 # ============================================================
-# 6. TOOL 1: SEARCH WEB
+# 5. TOOL 1: SEARCH WEB
 # ============================================================
 
 @mcp.tool()
@@ -118,7 +113,9 @@ def search_web(
         raise ValueError("Query cannot be empty.")
 
     if not 1 <= max_results <= 10:
-        raise ValueError("max_results must be between 1 and 10.")
+        raise ValueError(
+            "max_results must be between 1 and 10."
+        )
 
     logger.info("Searching web: %s", query)
 
@@ -148,14 +145,13 @@ def search_web(
 
 
 # ============================================================
-# 7. TOOL 2: ANALYZE RESEARCH
+# 6. TOOL 2: ANALYZE RESEARCH
 # ============================================================
 
 @mcp.tool()
-
 def analyze_text(research_content: str) -> str:
     """
-    Analyze research information using the existing Analysis Agent.
+    Analyze research information using the Analysis Agent.
 
     Args:
         research_content: Research content to analyze.
@@ -165,9 +161,14 @@ def analyze_text(research_content: str) -> str:
     """
 
     if not research_content.strip():
-        raise ValueError("Research content cannot be empty.")
+        raise ValueError(
+            "Research content cannot be empty."
+        )
 
     logger.info("Executing Analysis Agent...")
+
+    # Import only when this MCP tool is called.
+    from agents.analysis_agent import analyze_research
 
     result = analyze_research(research_content)
 
@@ -175,7 +176,7 @@ def analyze_text(research_content: str) -> str:
 
 
 # ============================================================
-# 8. TOOL 3: GENERATE RESEARCH REPORT
+# 7. TOOL 3: GENERATE RESEARCH REPORT
 # ============================================================
 
 @mcp.tool()
@@ -184,7 +185,7 @@ def generate_research_report(
     analysis: str
 ) -> str:
     """
-    Generate a structured research report using the Report Agent.
+    Generate a structured research report.
 
     Args:
         research_content: Original research results.
@@ -195,12 +196,19 @@ def generate_research_report(
     """
 
     if not research_content.strip():
-        raise ValueError("Research content cannot be empty.")
+        raise ValueError(
+            "Research content cannot be empty."
+        )
 
     if not analysis.strip():
-        raise ValueError("Analysis cannot be empty.")
+        raise ValueError(
+            "Analysis cannot be empty."
+        )
 
     logger.info("Executing Report Agent...")
+
+    # Import only when this MCP tool is called.
+    from agents.report_agent import generate_report
 
     report = generate_report(
         research_content=research_content,
@@ -211,7 +219,7 @@ def generate_research_report(
 
 
 # ============================================================
-# 9. START MCP SERVER
+# 8. START MCP SERVER
 # ============================================================
 
 if __name__ == "__main__":
